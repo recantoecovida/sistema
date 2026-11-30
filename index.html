@@ -456,6 +456,7 @@ async function carregarDados(){
 async function entrar(session){
   USER_ID = session.user.id;
   await carregarDados();
+  await carregarPedidos();
   document.getElementById('login').classList.add('hidden');
   document.body.classList.remove('deslogado');
   aba = 'agenda';
@@ -499,6 +500,55 @@ function formulario(titulo, campos, onSalvar, rotuloBotao='Salvar'){
   };
 }
 
+/* ---------- pedidos do site (fora do sync automático) ---------- */
+let pedidosSite = [];
+const TIPO_LBL = {casamento:'Casamento', aniversario:'Aniversário', confraternizacao:'Confraternização', outro:'Outro evento'};
+const PER_LBL = {manha:'Manhã', tarde:'Tarde', noite:'Noite', dia_todo:'Dia inteiro'};
+const soDigitos = v => String(v || '').replace(/\D/g, '');
+async function carregarPedidos(){
+  const {data, error} = await sb.from('solicitacoes_site').select('*').eq('status','pendente').order('criado_em',{ascending:false});
+  if (error) { setStatus('Erro ao buscar pedidos do site'); return; }
+  pedidosSite = data || [];
+}
+function blocoPedidos(){
+  if (!pedidosSite.length) return '';
+  const n = pedidosSite.length;
+  return `<section class="secao"><h3>Pedidos do site (${n} pendente${n > 1 ? 's' : ''})</h3><div class="tabela">` +
+    pedidosSite.map(p => `<div class="linha">
+      <span class="destaque">${esc(p.nome)} · ${dataBR(p.data)} · ${esc(PER_LBL[p.periodo] || p.periodo)}</span>
+      <span>${esc(TIPO_LBL[p.tipo] || p.tipo)}${p.convidados != null ? ' · ' + p.convidados + ' convidados' : ''}</span>
+      <span><a href="https://wa.me/55${soDigitos(p.telefone)}" target="_blank" rel="noopener">${esc(p.telefone)}</a>${p.email ? ' · ' + esc(p.email) : ''}</span>
+      ${p.obs ? `<span>${esc(p.obs)}</span>` : ''}
+      <div class="acoes-linha"><button data-acao="confirmarPedido" data-id="${p.id}">Confirmar</button><button class="perigo pequeno" data-acao="recusarPedido" data-id="${p.id}">Recusar</button></div>
+    </div>`).join('') + `</div></section>`;
+}
+async function mudaPedido(id, novoStatus){
+  const p = pedidosSite.find(x => x.id === id);
+  if (!p) return;
+  if (novoStatus === 'confirmada') {
+    const existente = db.clientes.find(c => soDigitos(c.telefone) && soDigitos(c.telefone) === soDigitos(p.telefone));
+    const detalhes = [TIPO_LBL[p.tipo] || p.tipo, PER_LBL[p.periodo] || p.periodo];
+    if (p.convidados != null) detalhes.push(p.convidados + ' convidados');
+    if (p.obs) detalhes.push(p.obs);
+    const d = {clienteId: existente ? existente.id : '__novo__', novoNome: p.nome, novoTelefone: p.telefone,
+               checkin: p.data, checkout: addDias(p.data, 1), status: 'confirmada', obs: 'Pedido do site · ' + detalhes.join(' · ')};
+    const erro = validarReserva(d, null);
+    if (erro) { alert(erro); return; }
+    const cli = resolverCliente(d);
+    const reserva = {id: uid(), ...dadosReserva(d, cli)};
+    db.reservas.push(reserva);
+    ajustarLancamentoReserva(reserva);
+    salvar();
+  }
+  const {error} = await sb.from('solicitacoes_site').update({status: novoStatus}).eq('id', id);
+  if (error) { setStatus('Erro ao atualizar pedido'); return; }
+  await carregarPedidos();
+  render();
+}
+acoes.confirmarPedido = id => mudaPedido(id, 'confirmada');
+acoes.recusarPedido = id => { if (confirm('Recusar este pedido?')) mudaPedido(id, 'recusada'); };
+acoes.atualizarPedidos = async () => { await carregarPedidos(); render(); };
+
 /* ---------- eventos globais ---------- */
 document.addEventListener('click', e => {
   const t = e.target;
@@ -527,6 +577,8 @@ function render(){
   const telas = {agenda:telaAgenda, crm:telaCRM, fin:telaFin, est:telaEst, fun:telaFun, ins:telaIns};
   app.innerHTML = telas[aba]();
   renderLista();
+  const botaoAgenda = document.querySelector('#nav button[data-aba="agenda"]');
+  if (botaoAgenda) botaoAgenda.textContent = pedidosSite.length ? `Agenda (${pedidosSite.length})` : 'Agenda';
 }
 function renderLista(){
   const el = document.getElementById('lista');
@@ -574,9 +626,11 @@ function telaAgenda(){
       <button class="sec" data-acao="mesAnt" title="Mês anterior">‹</button>
       <button class="sec" data-acao="mesHoje">Hoje</button>
       <button class="sec" data-acao="mesProx" title="Próximo mês">›</button>
+      <button class="sec" data-acao="atualizarPedidos" title="Atualizar pedidos">↻</button>
       <button data-acao="novaReserva">+ Reserva</button>
     </div>
   </section>
+  ${blocoPedidos()}
   <div id="lista"></div>`;
 }
 function listaAgenda(){
@@ -1282,6 +1336,11 @@ document.getElementById('arquivo').onchange = e => {
     document.getElementById('login').classList.remove('hidden');
   }
 })();
+setInterval(() => {
+  if (USER_ID && document.getElementById('modal').classList.contains('hidden')) {
+    carregarPedidos().then(() => { if (document.getElementById('modal').classList.contains('hidden')) render(); });
+  }
+}, 60000);
 </script>
 </body>
 </html>
