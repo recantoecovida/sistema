@@ -521,40 +521,60 @@ function blocoPedidos(){
       <div class="acoes-linha"><button data-acao="confirmarPedido" data-id="${p.id}">Confirmar</button><button class="perigo pequeno" data-acao="recusarPedido" data-id="${p.id}">Recusar</button></div>
     </div>`).join('') + `</div></section>`;
 }
-async function mudaPedido(id, novoStatus){
-  try { await mudaPedidoSeguro(id, novoStatus); }
-  catch (err) { console.error('Pedido do site:', err); alert('Não foi possível concluir: ' + (err && err.message ? err.message : err)); setStatus('Erro no pedido'); }
-}
-async function mudaPedidoSeguro(id, novoStatus){
+async function recusarPedido(id){
   const p = pedidosSite.find(x => String(x.id) === String(id));
   if (!p) { alert('Pedido não encontrado. Clique em ↻ para atualizar a lista.'); return; }
-  // valores aceitos pela tabela agendamentos: pendente, confirmado, cancelado, concluido
-  const statusBanco = {confirmada:'confirmado', recusada:'cancelado'}[novoStatus];
-  let d = null;
-  if (novoStatus === 'confirmada') {
-    const existente = db.clientes.find(c => soDigitos(c.telefone) && soDigitos(c.telefone) === soDigitos(p.telefone));
-    const detalhes = [p.tipo_evento, PER_LBL[p.periodo] || p.periodo];
-    if (p.convidados != null) detalhes.push(p.convidados + ' convidados');
-    if (p.observacoes) detalhes.push(p.observacoes);
-    d = {clienteId: existente ? existente.id : '__novo__', novoNome: p.nome, novoTelefone: p.telefone,
-         checkin: p.data, checkout: addDias(p.data, 1), status: 'confirmada', obs: 'Pedido do site · ' + detalhes.join(' · ')};
-    const erro = validarReserva(d, null);
-    if (erro) { alert(erro); return; }
-  }
-  const {error} = await sb.from('agendamentos').update({status: statusBanco}).eq('id', id);
-  if (error) { alert('Erro ao atualizar o pedido no banco: ' + error.message); return; }
-  if (d) {
-    const cli = resolverCliente(d);
-    const reserva = {id: uid(), ...dadosReserva(d, cli)};
-    db.reservas.push(reserva);
-    ajustarLancamentoReserva(reserva);
-    salvar();
-  }
+  const {error} = await sb.from('agendamentos').update({status: 'cancelado'}).eq('id', id);
+  if (error) { alert('Erro ao recusar o pedido: ' + error.message); return; }
   await carregarPedidos();
   render();
 }
-acoes.confirmarPedido = id => mudaPedido(id, 'confirmada');
-acoes.recusarPedido = id => { if (confirm('Recusar este pedido?')) mudaPedido(id, 'recusada'); };
+/* confirma o pedido: marca o dia na Agenda, lança o valor no Financeiro e tira o pedido da lista */
+async function confirmarPedido(id, valorTexto){
+  const p = pedidosSite.find(x => String(x.id) === String(id));
+  if (!p) return 'Pedido não encontrado. Clique em ↻ para atualizar a lista.';
+  const existente = db.clientes.find(c => soDigitos(c.telefone) && soDigitos(c.telefone) === soDigitos(p.telefone));
+  const detalhes = [p.tipo_evento, PER_LBL[p.periodo] || p.periodo];
+  if (p.convidados != null) detalhes.push(p.convidados + ' convidados');
+  if (p.observacoes) detalhes.push(p.observacoes);
+  const d = {clienteId: existente ? existente.id : '__novo__', novoNome: p.nome, novoTelefone: p.telefone,
+             checkin: p.data, checkout: addDias(p.data, 1), status: 'confirmada', valor: valorTexto || null,
+             obs: 'Pedido do site · ' + detalhes.join(' · ')};
+  const erro = validarReserva(d, null);
+  if (erro) return erro;
+  const {error} = await sb.from('agendamentos').update({status: 'confirmado'}).eq('id', id);
+  if (error) return 'Erro ao confirmar o pedido no banco: ' + error.message;
+  const cli = resolverCliente(d);
+  const reserva = {id: uid(), ...dadosReserva(d, cli)};
+  db.reservas.push(reserva);
+  ajustarLancamentoReserva(reserva);
+  salvar();
+  fecharModal();
+  await carregarPedidos();
+  render();
+  return null;
+}
+acoes.confirmarPedido = id => {
+  const p = pedidosSite.find(x => String(x.id) === String(id));
+  if (!p) { alert('Pedido não encontrado. Clique em ↻ para atualizar a lista.'); return; }
+  abrirModal(`<h2>Confirmar pedido</h2>
+    <p class="sub">${esc(p.nome)} · ${dataBR(p.data)} · ${esc(PER_LBL[p.periodo] || p.periodo)} · ${esc(p.tipo_evento)}</p>
+    <form id="frm" autocomplete="off">
+      <label class="campo">Valor do evento (R$)<input name="valor" inputmode="decimal" placeholder="0,00"></label>
+      <p class="sub">Ao confirmar, a data fica ocupada na Agenda e o valor entra no Financeiro.</p>
+      <p class="erro" id="erroFrm"></p>
+      <div class="botoes"><button type="button" class="sec" data-fechar>Cancelar</button><button type="submit">Confirmar e lançar no caixa</button></div>
+    </form>`);
+  document.getElementById('frm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const valor = String(new FormData(e.target).get('valor') || '').trim();
+    const erro = await confirmarPedido(p.id, valor);
+    if (erro) { document.getElementById('erroFrm').textContent = erro; btn.disabled = false; }
+  };
+};
+acoes.recusarPedido = id => { if (confirm('Recusar este pedido?')) recusarPedido(id); };
 acoes.atualizarPedidos = async () => { await carregarPedidos(); render(); };
 
 /* ---------- eventos globais ---------- */
