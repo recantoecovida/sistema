@@ -243,6 +243,29 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
   .login-caixa .logo-img{height:88px;margin-bottom:12px}
   .login-caixa button{min-height:48px}
 }
+
+/* pedidos do site */
+.pedidos{display:grid;gap:12px}
+.pedido{display:grid;grid-template-columns:84px 1fr;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow)}
+.pedido-data{background:linear-gradient(160deg,var(--primary),var(--primary-dark));color:#fff;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 0;min-height:84px}
+.pedido-data b{font-size:32px;line-height:1;font-weight:700}
+.pedido-data span{font-size:11px;letter-spacing:.1em;margin-top:6px;opacity:.9;font-weight:600}
+.pedido-corpo{min-width:0}
+.pedido-nome{font-size:20px;font-weight:700;letter-spacing:-.01em;color:var(--text);line-height:1.2;overflow-wrap:anywhere}
+.pedido-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 8px}
+.chip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:600;background:var(--primary-soft);color:var(--primary-dark)}
+.chip.neutro{background:#f1f4f2;color:var(--muted)}
+.pedido-meta{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.pedido-meta a{color:var(--primary-dark);font-weight:600}
+.pedido-acoes{grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:760px){
+  .pedido{grid-template-columns:72px 1fr;gap:12px;padding:14px}
+  .pedido-data{min-height:76px}
+  .pedido-data b{font-size:28px}
+  .pedido-nome{font-size:18px}
+  .pedido-acoes{flex-direction:column-reverse}
+  .pedido-acoes button{width:100%}
+}
 </style>
 </head>
 <body class="deslogado">
@@ -512,14 +535,28 @@ async function carregarPedidos(){
 function blocoPedidos(){
   if (!pedidosSite.length) return '';
   const n = pedidosSite.length;
-  return `<section class="secao"><h3>Pedidos do site (${n} pendente${n > 1 ? 's' : ''})</h3><div class="tabela">` +
-    pedidosSite.map(p => `<div class="linha">
-      <span class="destaque">${esc(p.nome)} · ${dataBR(p.data)} · ${esc(PER_LBL[p.periodo] || p.periodo)}</span>
-      <span>${esc(p.tipo_evento)}${p.convidados != null ? ' · ' + p.convidados + ' convidados' : ''}</span>
-      <span><a href="https://wa.me/55${soDigitos(p.telefone)}" target="_blank" rel="noopener">${esc(p.telefone)}</a>${p.email ? ' · ' + esc(p.email) : ''}</span>
-      ${p.observacoes ? `<span>${esc(p.observacoes)}</span>` : ''}
-      <div class="acoes-linha"><button data-acao="confirmarPedido" data-id="${p.id}">Confirmar</button><button class="perigo pequeno" data-acao="recusarPedido" data-id="${p.id}">Recusar</button></div>
-    </div>`).join('') + `</div></section>`;
+  const MESES = ['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+  return `<section class="secao"><h3>Pedidos do site · ${n} pendente${n > 1 ? 's' : ''}</h3><div class="pedidos">` +
+    pedidosSite.map(p => {
+      const [ano, mes, dia] = p.data.split('-');
+      return `<article class="pedido">
+        <div class="pedido-data"><b>${dia}</b><span>${MESES[Number(mes) - 1]} ${ano}</span></div>
+        <div class="pedido-corpo">
+          <div class="pedido-nome">${esc(p.nome)}</div>
+          <div class="pedido-chips">
+            <span class="chip">${esc(PER_LBL[p.periodo] || p.periodo)} · ${esc(PER_HORA[p.periodo] || '')}</span>
+            <span class="chip neutro">${esc(p.tipo_evento)}</span>
+            ${p.convidados != null ? `<span class="chip neutro">${p.convidados} convidados</span>` : ''}
+          </div>
+          <div class="pedido-meta"><a href="https://wa.me/55${soDigitos(p.telefone)}" target="_blank" rel="noopener">${esc(p.telefone)}</a>${p.email ? ' · ' + esc(p.email) : ''}</div>
+          ${p.observacoes ? `<div class="pedido-meta">“${esc(p.observacoes)}”</div>` : ''}
+        </div>
+        <div class="pedido-acoes">
+          <button class="perigo" data-acao="recusarPedido" data-id="${p.id}">Recusar</button>
+          <button data-acao="confirmarPedido" data-id="${p.id}">Confirmar e lançar</button>
+        </div>
+      </article>`;
+    }).join('') + `</div></section>`;
 }
 async function recusarPedido(id){
   const p = pedidosSite.find(x => String(x.id) === String(id));
@@ -552,7 +589,47 @@ async function confirmarPedido(id, valorTexto){
   fecharModal();
   await carregarPedidos();
   render();
+  abrirConfirmacaoWpp(p);
   return null;
+}
+const PER_HORA = {manha:'08h às 12h', tarde:'13h às 18h', noite:'19h às 23h', dia_todo:'08h às 23h'};
+function textoConfirmacao(p){
+  const [a, m, dd] = p.data.split('-');
+  const [chegada, saida] = (PER_HORA[p.periodo] || '').split(' às ');
+  return `Olá, ${p.nome.split(' ')[0]}! Tudo bem? 😊
+
+Sua reserva no Recanto Eco Vida está confirmada!
+
+📅 Data: ${dd}/${m}/${a}
+🎉 Evento: ${p.tipo_evento}
+🕐 Período: ${PER_LBL[p.periodo] || p.periodo} (${PER_HORA[p.periodo] || ''})
+👥 Convidados: ${p.convidados != null ? p.convidados : 'a combinar'}
+
+🚪 Horário de chegada: a partir das ${chegada}
+🚪 Horário de saída: até às ${saida}
+
+✅ Recomendações:
+• Chegue no horário combinado para aproveitar o espaço inteiro.
+• Respeite o horário de saída, para que a próxima equipe possa preparar o espaço.
+• Deixe o local organizado e leve seus pertences e o lixo ao sair.
+• Qualquer dúvida, é só responder por aqui.
+
+📍 Endereço: Estrada Jurumirim, cerca de 1.000 metros após a ponte de ferro, depois da bifurcação, lado esquerdo — Cuiabazinho / Três Barras, Cuiabá - MT
+
+Esperamos você! 🌿`;
+}
+function abrirConfirmacaoWpp(p){
+  const tel = soDigitos(p.telefone);
+  abrirModal(`<h2>Reserva confirmada</h2>
+    <p class="sub">Revise a mensagem e envie pelo WhatsApp para ${esc(p.nome)}.</p>
+    <form id="frmWpp" autocomplete="off">
+      <label class="campo">Mensagem<textarea id="msgWpp" rows="14">${esc(textoConfirmacao(p))}</textarea></label>
+      <div class="botoes"><button type="button" class="sec" data-fechar>Fechar</button><a class="btn-link" id="btnWpp" target="_blank" rel="noopener" href="#">Enviar pelo WhatsApp</a></div>
+    </form>`);
+  const campo = document.getElementById('msgWpp'), link = document.getElementById('btnWpp');
+  const atualiza = () => { link.href = `https://wa.me/55${tel}?text=${encodeURIComponent(campo.value)}`; };
+  campo.addEventListener('input', atualiza);
+  atualiza();
 }
 acoes.confirmarPedido = id => {
   const p = pedidosSite.find(x => String(x.id) === String(id));
