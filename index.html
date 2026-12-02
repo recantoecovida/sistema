@@ -273,7 +273,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--primary)
 .seg button:hover{background:transparent;color:var(--primary-dark)}
 .seg button.ativo,.seg button.ativo:hover{background:var(--surface);color:var(--primary-dark);box-shadow:var(--shadow);font-weight:600}
 .cols-insumos{grid-template-columns:2.2fr 1fr 1.2fr 1.4fr auto}
-.cols-balanco{grid-template-columns:2fr 1.1fr 1.1fr 1.2fr 1.3fr 1.3fr}
+.cols-balanco{grid-template-columns:1.8fr 1fr 1fr 1.1fr 1.1fr 1.1fr 1.2fr}
 .cols-movins{grid-template-columns:.9fr 1fr 1.8fr 1.1fr 1.1fr 2fr auto}
 </style>
 </head>
@@ -1347,6 +1347,7 @@ function listaIns(){
   const consumos = db.consumos.filter(c => dentro(c.data));
   const comprado = entradas.reduce((s, e) => s + e.valor, 0);
   const consumido = consumos.reduce((s, c) => { const i = achar(db.insumos, c.insumoId); return s + (i ? c.qtd * custoMedio(i.id) : 0); }, 0);
+  const valorEstoque = db.insumos.reduce((s, i) => s + i.quantidade * custoMedio(i.id), 0);
   const rotulo = {semana:'na semana', mes:'no mês', periodo:'no período'}[per.tipo];
   const seg = [['semana','Semana'], ['mes','Mês'], ['periodo','Período']]
     .map(([k, n]) => `<button class="${per.tipo === k ? 'ativo' : ''}" data-acao="insPer" data-id="${k}">${n}</button>`).join('');
@@ -1357,7 +1358,8 @@ function listaIns(){
       qEnt: ent.reduce((s, e) => s + e.qtd, 0),
       qCon: con.reduce((s, c) => s + c.qtd, 0),
       gasto: ent.reduce((s, e) => s + e.valor, 0),
-      cons: con.reduce((s, c) => s + c.qtd, 0) * custoMedio(i.id)
+      cons: con.reduce((s, c) => s + c.qtd, 0) * custoMedio(i.id),
+      valorAtual: i.quantidade * custoMedio(i.id)
     };
   });
   const movs = [
@@ -1375,14 +1377,14 @@ function listaIns(){
 
   <div class="resumo">
     <div class="card"><span>Comprado ${rotulo}</span><b>${moeda(comprado)}</b></div>
-    <div class="card"><span>Consumido ${rotulo}</span><b>${moeda(consumido)}</b></div>
-    <div class="card destaque-card"><span>Comprado − consumido</span><b>${moeda(comprado - consumido)}</b></div>
+    <div class="card"><span>Usado ${rotulo}</span><b>${moeda(consumido)}</b></div>
+    <div class="card destaque-card"><span>Em estoque (valor)</span><b>${moeda(valorEstoque)}</b></div>
   </div>
 
   <h2 class="secao">Balanço por insumo</h2>
   ${db.insumos.length ? `<div class="tabela">
-    <div class="linha cab cols-balanco"><span>Insumo</span><span class="dir">Entrou</span><span class="dir">Saiu</span><span class="dir">Gasto (R$)</span><span class="dir">Consumido (R$)</span><span class="dir">Estoque atual</span></div>
-    ${porInsumo.map(({i, qEnt, qCon, gasto, cons}) => `
+    <div class="linha cab cols-balanco"><span>Insumo</span><span class="dir">Entrou</span><span class="dir">Usou</span><span class="dir">Comprado (R$)</span><span class="dir">Usado (R$)</span><span class="dir">Estoque atual</span><span class="dir">Valor em estoque</span></div>
+    ${porInsumo.map(({i, qEnt, qCon, gasto, cons, valorAtual}) => `
       <div class="linha cols-balanco">
         <span class="destaque">${esc(i.nome)}</span>
         <span class="dir">${qEnt ? fmtQtd(qEnt) + ' ' + esc(i.unidade) : traco}</span>
@@ -1390,6 +1392,7 @@ function listaIns(){
         <span class="dir">${gasto ? moeda(gasto) : traco}</span>
         <span class="dir">${cons ? moeda(cons) : traco}</span>
         <span class="dir"><b class="${i.quantidade <= 0 ? 'verm' : ''}">${fmtQtd(i.quantidade)} ${esc(i.unidade)}</b></span>
+        <span class="dir">${valorAtual ? moeda(valorAtual) : traco}</span>
       </div>`).join('')}
   </div>` : vazio('Cadastre insumos para ver o balanço.')}
 
