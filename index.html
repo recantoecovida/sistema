@@ -862,8 +862,9 @@ function ajustarLancamentoReserva(r){
     valor: r.valor,
     categoria: db.categorias.includes(CATEGORIA_RESERVA) ? CATEGORIA_RESERVA : (db.categorias[0] || '')
   };
-  if (existente) Object.assign(existente, dados);
-  else db.lancamentos.push({id:uid(), reservaId:r.id, ...dados});
+  // o recebimento entra no caixa na data em que é lançado; edições não mudam essa data
+  if (existente) { const {data, ...resto} = dados; Object.assign(existente, resto); }
+  else db.lancamentos.push({id:uid(), reservaId:r.id, ...dados, data:hojeISO()});
 }
 function formReserva(titulo, r, id, ciPadrao){
   formulario(titulo, camposReserva(r, ciPadrao), d => {
